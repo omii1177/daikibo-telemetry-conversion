@@ -1,0 +1,125 @@
+import json
+import unittest
+from datetime import datetime, timezone
+
+# ==================== TARGET FORMAT (data-result.json) ====================
+# {
+#     "deviceID": "dh28dslkja",
+#     "deviceType": "LaserCutter",
+#     "timestamp": 1624445837783,       <-- milliseconds since epoch
+#     "location": "japan/tokyo/keiyō-industrial-zone/daikibo-factory-meiyo/section-1",
+#     "operationStatus": "healthy",
+#     "temp": 22
+# }
+
+def convertFromFormat1(jsonObject):
+    """
+    Format 1 is already very close to the target.
+    All fields exist at the top level, so we just return it as-is
+    (or map the fields directly since they already match).
+    """
+    return {
+        "deviceID": jsonObject["deviceID"],
+        "deviceType": jsonObject["deviceType"],
+        "timestamp": jsonObject["timestamp"],           # already in milliseconds
+        "location": jsonObject["location"],
+        "operationStatus": jsonObject["operationStatus"],
+        "temp": jsonObject["temp"]
+    }
+
+
+def convertFromFormat2(jsonObject):
+    """
+    Format 2 stores data differently:
+    - Device info is nested under "device" { id, type }
+    - Timestamp is an ISO string like "2021-06-23T10:57:17.783Z" → needs converting to ms
+    - Location is split into separate fields: country, city, area, factory, section
+    - Status and temp are nested under "data" { status, temperature }
+    """
+
+    # --- Timestamp conversion ---
+    # Parse ISO 8601 string and convert to milliseconds since epoch
+    iso_string = jsonObject["timestamp"]
+    dt = datetime.fromisoformat(iso_string.replace("Z", "+00:00"))
+    timestamp_ms = int(dt.timestamp() * 1000)
+
+    # --- Build location string from individual fields ---
+    location = "/".join([
+        jsonObject["country"],
+        jsonObject["city"],
+        jsonObject["area"],
+        jsonObject["factory"],
+        jsonObject["section"]
+    ])
+
+    return {
+        "deviceID": jsonObject["device"]["id"],
+        "deviceType": jsonObject["device"]["type"],
+        "timestamp": timestamp_ms,
+        "location": location,
+        "operationStatus": jsonObject["data"]["status"],
+        "temp": jsonObject["data"]["temperature"]
+    }
+
+
+# ==================== TEST DATA ====================
+
+data1 = {
+    "deviceID": "dh28dslkja",
+    "deviceType": "LaserCutter",
+    "timestamp": 1624445837783,
+    "location": "japan/tokyo/keiyō-industrial-zone/daikibo-factory-meiyo/section-1",
+    "operationStatus": "healthy",
+    "temp": 22
+}
+
+data2 = {
+    "device": {
+        "id": "dh28dslkja",
+        "type": "LaserCutter"
+    },
+    "timestamp": "2021-06-23T10:57:17.783Z",
+    "country": "japan",
+    "city": "tokyo",
+    "area": "keiyō-industrial-zone",
+    "factory": "daikibo-factory-meiyo",
+    "section": "section-1",
+    "data": {
+        "status": "healthy",
+        "temperature": 22
+    }
+}
+
+expected_result = {
+    "deviceID": "dh28dslkja",
+    "deviceType": "LaserCutter",
+    "timestamp": 1624445837783,
+    "location": "japan/tokyo/keiyō-industrial-zone/daikibo-factory-meiyo/section-1",
+    "operationStatus": "healthy",
+    "temp": 22
+}
+
+
+# ==================== UNIT TESTS ====================
+
+class TestConversions(unittest.TestCase):
+
+    def test_format1_conversion(self):
+        result = convertFromFormat1(data1)
+        self.assertEqual(result, expected_result)
+        print("✅ Format 1 conversion passed")
+
+    def test_format2_conversion(self):
+        result = convertFromFormat2(data2)
+        self.assertEqual(result, expected_result)
+        print("✅ Format 2 conversion passed")
+
+    def test_both_produce_same_output(self):
+        result1 = convertFromFormat1(data1)
+        result2 = convertFromFormat2(data2)
+        self.assertEqual(result1, result2)
+        print("✅ Both formats produce identical output")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
